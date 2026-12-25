@@ -6,7 +6,7 @@ import { mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
-import { createMediaConverter, extractInlineImage } from '../lib/media.mjs'
+import { createMediaConverter, extractInlineImage, extractInlineMedia } from '../lib/media.mjs'
 
 const execFileAsync = promisify(execFile)
 const TINY_PNG_BYTES = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')
@@ -288,6 +288,73 @@ try png.write(to: URL(fileURLWithPath: CommandLine.arguments[1]))
     assert.equal(result.converted, 1)
     assert.match(result.body.input[0].content[0].text, /PIRTEN42/)
     assert.equal(converter.stats.lastEngine, 'apple-vision')
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('cache mode persists inline audio, video, and files with strict allowlists and path-traversal safety', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'pirten-media-all-'))
+  try {
+    const audioBytes = Buffer.from('ID3-fake-mp3-bytes')
+    const wavBytes = Buffer.from('RIFF-fake-wav-bytes')
+    const videoBytes = Buffer.from('ftypmp4-fake-video')
+    const pdfBytes = Buffer.from('%PDF-1.7-fake-doc')
+    assert.equal(extractInlineMedia(`data:audio/mpeg;base64,${audioBytes.toString('base64')}`, 128, 'audio')?.ext, '.mp3')
+    assert.equal(extractInlineMedia(`data:video/mp4;base64,${videoBytes.toString('base64')}`, 128, 'video')?.ext, '.mp4')
+    assert.equal(extractInlineMedia(`data:application/pdf;base64,${pdfBytes.toString('base64')}`, 128, 'any')?.ext, '.pdf')
+    assert.equal(extractInlineMedia('data:application/x-msdownload;base64,TVqQ', 128, 'any'), null)
+
+    const converter = createMediaConverter({ mode: 'cache', mediaCacheDir: dir, maxMediaBytes: 1024 })
+    const body = deepFreeze({
+      input: [
+        {
+          type: 'message',
+          role: 'user',
+          content: [
+            { type: 'input_audio', input_audio: { data: wavBytes.toString('base64'), format: 'wav' } },
+            { type: 'input_audio', input_audio: { data: `data:audio/mpeg;base64,${audioBytes.toString('base64')}`, format: 'mp3' } },
+            { type: 'input_video', video_url: `data:video/mp4;base64,${videoBytes.toString('base64')}` },
+            { type: 'input_video', video_url: 'https://example.invalid/remote.mp4' },
+            { type: 'input_file', filename: '../../etc/passwd.pdf', file_data: pdfBytes.toString('base64') },
+            { type: 'input_file', filename: 'evil.exe', file_data: Buffer.from('MZ').toString('base64') },
+            { type: 'input_file', file_id: 'file-remote-only' },
+          ],
+        },
+        {
+          type: 'custom_tool_call_output',
+          call_id: 'c_media',
+          output: [{ type: 'input_file', filename: 'tool.pdf', file_data: `data:application/pdf;base64,${pdfBytes.toString('base64')}` }],
+        },
+      ],
+    })
+    const res = await converter.convertBody(body)
+    assert.equal(res.changed, true)
+    assert.equal(res.converted, 4)
+    assert.equal(res.skipped, 2)
+    assert.equal(res.failed, 1)
+    const c = res.body.input[0].content
+    assert.equal(c.length, 7)
+    assert.match(c[0].text, /\.wav/)
+    assert.match(c[0].text, /whisper|转写/)
+    assert.match(c[1].text, /\.mp3/)
+    assert.match(c[2].text, /\.mp4/)
+    assert.match(c[2].text, /ffmpeg/)
+    assert.deepEqual(c[3], body.input[0].content[3], 'remote video URL must be skipped')
+    assert.match(c[4].text, /\.pdf/)
+    assert.equal(c[4].text.includes('../../etc/passwd.pdf'), false, 'display name must sanitize path separators')
+    assert.deepEqual(c[5], body.input[0].content[5], 'disallowed file extension must fail closed')
+    assert.deepEqual(c[6], body.input[0].content[6], 'file_id only must be skipped')
+    assert.deepEqual(res.body.input[1], body.input[1], 'custom_tool_call_output must remain untouched')
+
+    const files = (await readdir(dir)).filter(n => !n.startsWith('.'))
+    assert.equal(files.length, 4)
+    for (const f of files) {
+      assert.match(f, /^[a-f0-9]{64}\.(wav|mp3|mp4|pdf)$/)
+      assert.equal((await stat(join(dir, f))).mode & 0o777, 0o600)
+    }
+    const pdfPath = c[4].text.match(/：(\/[^（]+)（/)[1]
+    assert.deepEqual(await readFile(pdfPath), pdfBytes)
   } finally {
     await rm(dir, { recursive: true, force: true })
   }

@@ -83,9 +83,9 @@
     $('kpiSessionMeta').textContent = `持久化会话 ${sessions.total ?? 0} 个 · 当前并发 ${relay.active ?? 0}`;
 
     $('kpiRelay').textContent = `${relay.requests ?? 0} / ${relay.rotations ?? 0}`;
-    $('kpiRelayMeta').textContent = `上限重试 ${relay.retries ?? 0} · 失败 ${relay.failed ?? 0} · 尝试 ${relay.attempts ?? 0}`;
+    $('kpiRelayMeta').textContent = `上限重试 ${relay.retries ?? 0} · 取消 ${relay.cancelled ?? 0} · 失败 ${relay.failed ?? 0} · 尝试 ${relay.attempts ?? 0}`;
 
-    $('kpiMedia').textContent = `${media.count ?? 0} 张 · ${media.totalKB ?? 0} KB`;
+    $('kpiMedia').textContent = `${media.count ?? 0} 项 · ${media.totalKB ?? 0} KB`;
     $('kpiMediaMeta').textContent =
       `转换 ${relay.imagesConverted ?? 0} · 命中 ${relay.imagesCacheHits ?? 0} · 跳过 ${relay.imagesSkipped ?? 0} · 失败 ${relay.imagesFailed ?? 0}`;
 

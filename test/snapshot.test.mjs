@@ -18,6 +18,10 @@ test('buildSnapshot redacts secrets, full hashes, aliases, and raw session IDs',
       version: 1,
       sessions: { [fullHash]: { alias, count: 85 } },
     }))
+    const { mkdir } = await import('node:fs/promises')
+    await mkdir(mediaDir, { recursive: true })
+    await writeFile(join(mediaDir, `${'b'.repeat(64)}.mp4`), Buffer.alloc(2048))
+    await writeFile(join(mediaDir, `${'c'.repeat(64)}.mp3`), Buffer.alloc(1024))
     await writeFile(usageFile, [
       JSON.stringify({ provider: 'pirten', t: '2026-12-25T12:44:20+08:00', status: 400, err: 'Pirten: 本站只收文本', session: 'raw-session-secret', up_parts: { images: 407124 }, ms: 120 }),
       JSON.stringify({ provider: 'pirten', t: '2026-12-25T12:55:46+08:00', status: 200, session: 'raw-session-2', up_parts: { images: 1308327 }, ms: 2500 }),
@@ -44,6 +48,9 @@ test('buildSnapshot redacts secrets, full hashes, aliases, and raw session IDs',
     assert.equal(snap.usage.counts.total, 2)
     assert.equal(snap.usage.counts.imageBlocked, 1)
     assert.equal(snap.usage.counts.ok, 1)
+    assert.equal(snap.mediaCache.count, 2)
+    assert.equal(snap.mediaCache.totalKB, 3)
+    assert.equal(snap.relay.cancelled, 0)
 
     const dataPath = join(dir, 'page', 'data.js')
     writeDataScriptAtomic(dataPath, { ...snap, note: '</script><script>alert(1)</script>' })

@@ -267,3 +267,31 @@ test('does not retry non-limit 400 echoing the limit string and preserves x-clie
     assert.equal(seenClientReqId, 'req-unique-1')
   } finally { await f.dispose() }
 })
+
+test('client abort increments cancelled (499) without counting as failed', async () => {
+  let upstreamStarted
+  const startedPromise = new Promise(resolve => { upstreamStarted = resolve })
+  const f = await fixture((_req, res) => {
+    upstreamStarted()
+    const timer = setTimeout(() => response(res, 200, { ok: true }), 5000)
+    res.on('close', () => clearTimeout(timer))
+  })
+  try {
+    const controller = new AbortController()
+    const reqPromise = fetch(f.base + '/v1/responses', {
+      method: 'POST',
+      headers: { authorization: 'Bearer test', 'x-session-id': 'cancel-sid', 'content-type': 'application/json' },
+      body: JSON.stringify({ model: 'm', input: [] }),
+      signal: controller.signal,
+    }).catch(() => null)
+    await startedPromise
+    controller.abort()
+    await reqPromise
+    await new Promise(resolve => setTimeout(resolve, 60))
+    const health = await fetch(f.base + '/health').then(r => r.json())
+    assert.equal(health.cancelled, 1)
+    assert.equal(health.failed, 0)
+    assert.equal(health.recentEvents[0].status, 499)
+    assert.equal(health.recentEvents[0].category, 'cancelled')
+  } finally { await f.dispose() }
+})

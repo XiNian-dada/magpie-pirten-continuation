@@ -342,3 +342,20 @@ test('user message pasting checkpoint tag name does not create a false barrier',
   const result = run({ input })
   assert.ok(result, 'pasted tag substring must not reset turn count')
 })
+
+test('input_audio and input_video blocks are accepted and extracted to checkpoint attachments', () => {
+  const audioData = 'C'.repeat(1024)
+  const videoUrl = 'data:video/mp4;base64,' + 'D'.repeat(1024)
+  const input = history(100)
+  input[0].content.push(
+    { type: 'input_audio', input_audio: { data: audioData, format: 'wav' } },
+    { type: 'input_video', video_url: videoUrl },
+  )
+  const result = run({ input })
+  assert.ok(result)
+  const cp = result.input[0]
+  assert.equal(cp.content[0].text.includes(audioData), false)
+  assert.equal(cp.content[0].text.includes(videoUrl), false)
+  assert.deepEqual(cp.content[1], { type: 'input_audio', input_audio: { data: audioData, format: 'wav' } })
+  assert.deepEqual(cp.content[2], { type: 'input_video', video_url: videoUrl })
+})

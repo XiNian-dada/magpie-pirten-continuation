@@ -35,17 +35,17 @@
   - 持久化文件 `~/.config/magpie/pirten-continuation/sessions.json`（目录 `0700` / 文件 `0600`，原子写 + 带 `O_EXCL` 互斥保护的 PID 死锁回收，会话条目上限 `1024`），仅保存原会话标识的 SHA-256、随机 UUID `alias` 与计数；损坏 JSON 启动失败且不覆盖原文件。
   - 当命中高优先级会话头或 `prompt_cache_key` 时，不再覆盖 `x-client-request-id`。
   - 默认每 `90` 次请求前轮换 `alias`；仅当 HTTP 400 的 JSON `error.message`（或非 JSON 原文）匹配精准中文 100 次上限且尚未向客户端发送响应头时，换新 `alias` 重试一次（并发同批请求共用已轮换的新 `alias`，避免双倍轮换）。其他 400 / 403 / 429 一律原样透传不重试。
-- [lib/media.mjs](lib/media.mjs)（供 `pirten-relay` 可选调用的 `message` 图片预处理）：
-  - **仅改写 `message` 项**（`user` 与 checkpoint 附件），**保留 `custom_tool_call_output.output` 中的图片块原样不变**，避免破坏模型主动调用 `view_image` 读图。
-  - 仅处理内联 `data:image/...;base64,...`（MIME 白名单 + 解码大小上限 + `0600` 文件权限，不走命令行参数传递 base64，不抓取远程 URL，不读取任意本地路径）。
+- [lib/media.mjs](lib/media.mjs)（供 `pirten-relay` 可选调用的 `message` 媒体预处理）：
+  - **仅改写 `message` 项**（`user` 与 checkpoint 附件），**保留 `custom_tool_call_output.output` 中的媒体块原样不变**，避免破坏模型主动调用 `view_image` 读图。
+  - 仅处理内联 base64 载荷（严格 MIME/格式白名单 + 解码大小上限 + `0600` 文件权限，不走命令行参数传递 base64，不抓取远程 URL，不读取任意本地路径；`input_file.filename` 仅经清洗后用于提示文本，落盘路径固定为 `<sha256>.<ext>`）。
   - 原位替换为 `input_text`，保持 `<pirten-continuation-checkpoint>` 中 `archived_attachment_index` 的下标对齐。
   - 支持五种模式：
-    - `cache`（默认）：将图片按内容 SHA-256 原子写入 `~/.config/magpie/pirten-continuation/media/<sha256>.<ext>`（目录强制 `0700` / 文件 `0600`，支持单请求结束统一清理以防自驱逐、按 LRU `mtime` 淘汰、命中校验字节大小并清理超过 1 小时的陈旧 `.tmp`），将 `message` 中的 `input_image` 替换为绝对路径 `input_text` 提示，引导模型主动调用 `view_image` 或本地工具读取。若代理运行在禁止读取 `~/.config/magpie/` 的沙箱中，需改用 `ocr` / `magpie` 或允许读该目录。
-    - `auto`：每次请求实时读取 Magpie `vision` 配置（无 TTL 缓存）；若已配置非 `pirten/*` 且非 `group/*` 的视觉模型则优先调用 `magpie tool analyze_image`，否则回退本地 OCR。
-    - `ocr`：仅使用本地 OCR（macOS 优先编译缓存 Apple Vision `VNRecognizeTextRequest`，含 EXIF 方向校正，共享单次超时预算，回退 `tesseract`）。输出明确标注“仅包含识别出的文字，不包含版式/颜色/图形等非文本视觉细节”。
-    - `magpie`：仅调用 Magpie `vision` 工具（实时拒绝对 `pirten/*` 与 `group/*` 的递归调用；注意若将其他供应商别名或带有 `pirten/*` fallback 的模型设为 `vision`，仍无法静态拦截）。
-    - `off`：不做图片转换（`createRelay()` 编程调用默认 `off`）。
-  - 任一图片处理失败时保留原块并记录失败计数，不静默丢弃；非图片附件（如 `input_file`）与远程 URL 原样保留。
+    - `cache`（默认）：同时支持 `input_image`、`input_audio`、`input_video`、`input_file`（含 `data:` URL 与白名单扩展名/格式的原始 base64）。按内容 SHA-256 原子写入 `~/.config/magpie/pirten-continuation/media/<sha256>.<ext>`（目录强制 `0700` / 文件 `0600`，单请求结束统一按 LRU 淘汰，默认上限 `64` 项 / `256 MiB`），原位替换为绝对路径提示：图片引导调用 `view_image` / OCR；视频引导 `ffmpeg` 抽帧配合 `view_image` 及音轨转写；音频引导本地语音转写；文件引导本地解析工具。
+    - `auto`：仅处理 `input_image`；每次请求实时读取 Magpie `vision` 配置（无 TTL 缓存），若已配置非 `pirten/*` 且非 `group/*` 的视觉模型则优先调用 `magpie tool analyze_image`，否则回退本地 OCR。
+    - `ocr`：仅处理 `input_image`；使用本地 OCR（macOS 优先编译缓存 Apple Vision `VNRecognizeTextRequest`，含 EXIF 方向校正，共享单次超时预算，回退 `tesseract`）。
+    - `magpie`：仅处理 `input_image`；调用 Magpie `vision` 工具（实时拒绝对 `pirten/*` 与 `group/*` 的递归调用）。
+    - `off`：不做媒体预处理（`createRelay()` 编程调用默认 `off`）。
+  - 任一媒体处理失败时保留原块并记录失败计数，不静默丢弃；远程 URL 与 `file_id` 原样保留。
 
 ## 配置与使用（需手动执行，项目不会自动修改现有 Magpie 配置）
 
@@ -137,6 +137,7 @@ node <repo-dir>/bin/pirten-relay.mjs status --port 18886
 | `--timeout-ms` | — | `300000` |
 | `--max-body-bytes` | — | `67108864`（64 MiB） |
 | `--max-image-bytes` | — | `16777216`（16 MiB） |
+| `--max-media-bytes` | — | `50331648`（48 MiB，音频/视频/文件） |
 | `--media-cache-dir` | — | `~/.config/magpie/pirten-continuation/media` |
 | `--magpie-bin` | `PIRTEN_MAGPIE_BIN` | `/Applications/magpie.app/Contents/MacOS/magpie` |
 | `--ocr-cache-dir` | — | `~/.config/magpie/pirten-continuation/bin` |

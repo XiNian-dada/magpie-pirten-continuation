@@ -20,7 +20,8 @@ Start options:
   --timeout-ms <n>          Upstream request timeout in ms
   --max-body-bytes <n>      Max incoming request body size in bytes
   --max-image-bytes <n>     Max decoded inline image size in bytes
-  --media-cache-dir <path>  Directory for cached user images in cache mode
+  --max-media-bytes <n>     Max decoded inline audio/video/file size in bytes
+  --media-cache-dir <path>  Directory for cached media files in cache mode
   --magpie-bin <path>       Path to magpie CLI binary (env PIRTEN_MAGPIE_BIN)
   --ocr-cache-dir <path>    Directory for cached local OCR helper binary
 `
@@ -71,7 +72,7 @@ async function runStatus(args) {
 async function runStart(args) {
   const flags = parseFlags(args, new Set([
     '--upstream', '--port', '--rotate-every', '--state', '--vision',
-    '--timeout-ms', '--max-body-bytes', '--max-image-bytes', '--media-cache-dir', '--magpie-bin', '--ocr-cache-dir',
+    '--timeout-ms', '--max-body-bytes', '--max-image-bytes', '--max-media-bytes', '--media-cache-dir', '--magpie-bin', '--ocr-cache-dir',
   ]))
   const upstreamBase = flags['--upstream'] ?? nonemptyEnv('PIRTEN_UPSTREAM_BASE') ?? 'https://free.pirten.com/v1'
   const port = parseIntFlag('--port', String(flags['--port'] ?? nonemptyEnv('PIRTEN_RELAY_PORT') ?? '18886'), 1, 65535)
@@ -92,6 +93,7 @@ async function runStart(args) {
 
   const mediaOptions = { mode: visionMode }
   if (flags['--max-image-bytes'] !== undefined) mediaOptions.maxImageBytes = parseIntFlag('--max-image-bytes', flags['--max-image-bytes'], 1)
+  if (flags['--max-media-bytes'] !== undefined) mediaOptions.maxMediaBytes = parseIntFlag('--max-media-bytes', flags['--max-media-bytes'], 1)
   if (flags['--media-cache-dir'] !== undefined) mediaOptions.mediaCacheDir = flags['--media-cache-dir']
   const magpieBin = flags['--magpie-bin'] ?? nonemptyEnv('PIRTEN_MAGPIE_BIN')
   if (magpieBin !== undefined) mediaOptions.magpieBin = magpieBin

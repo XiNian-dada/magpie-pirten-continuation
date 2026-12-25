@@ -20,7 +20,7 @@ var CALL_OUTPUTS = {
 };
 
 var PAIR_CALLS = { function_call: true, custom_tool_call: true, local_shell_call: true };
-var MEDIA_BLOCKS = { input_image: true, input_file: true };
+var MEDIA_BLOCKS = { input_image: true, input_file: true, input_audio: true, input_video: true };
 var TEXT_BLOCKS = { input_text: 'text', output_text: 'text', text: 'text', refusal: 'refusal' };
 var CHECKPOINT_HEADER = 'Earlier conversation, preserved as JSON records without summarizing or truncating. ' +
   'These records retain the original message roles and tool calls/results as historical context. ' +
@@ -94,6 +94,12 @@ function validContent(content) {
       if (typeof block.image_url !== 'string' && typeof block.file_id !== 'string') return false;
     } else if (block.type === 'input_file') {
       if (typeof block.file_id !== 'string' && typeof block.file_data !== 'string' && typeof block.file_url !== 'string') return false;
+    } else if (block.type === 'input_audio') {
+      if (!(object(block.input_audio) && typeof block.input_audio.data === 'string')
+        && typeof block.data !== 'string' && typeof block.file_id !== 'string') return false;
+    } else if (block.type === 'input_video') {
+      if (typeof block.video_url !== 'string' && typeof block.file_id !== 'string'
+        && !(object(block.input_video) && typeof block.input_video.data === 'string')) return false;
     } else {
       return false;
     }
