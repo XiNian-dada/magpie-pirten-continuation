@@ -4,6 +4,19 @@
   "description": "Magpie gateway middleware, managed loopback relay, and monitoring page for continuing Pirten Responses conversations past 100 calls.",
   "type": "module",
   "license": "MIT",
+  "keywords": [
+    "magpie",
+    "magpie-plugin",
+    "pirten",
+    "middleware",
+    "responses",
+    "relay"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/XiNian-dada/magpie-pirten-continuation.git"
+  },
+  "homepage": "https://github.com/XiNian-dada/magpie-pirten-continuation",
   "main": "./service.mjs",
   "bin": {
     "pirten-relay": "./bin/pirten-relay.mjs"
@@ -20,6 +33,8 @@
     "node": ">=22.0.0"
   },
   "magpie": {
+    "name": "Pirten Continuation",
+    "icon": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSI+PHJlY3Qgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0IiByeD0iNS41IiBmaWxsPSIjMjU2M2ViIi8+PGcgc3Ryb2tlPSIjZmZmZmZmIiBzdHJva2Utd2lkdGg9IjEuOCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIiB0cmFuc2Zvcm09InRyYW5zbGF0ZSgzIDMpIHNjYWxlKDAuNzUpIj48cGF0aCBkPSJNMTcgMmw0IDQtNCA0Ii8+PHBhdGggZD0iTTMgMTF2LTFhNCA0IDAgMCAxIDQtNGgxNCIvPjxwYXRoIGQ9Ik03IDIybC00LTQgNC00Ii8+PHBhdGggZD0iTTIxIDEzdjFhNCA0IDAgMCAxLTQgNEgzIi8+PHJlY3QgeD0iOC41IiB5PSI5IiB3aWR0aD0iNyIgaGVpZ2h0PSI2IiByeD0iMS41Ii8+PC9nPjwvc3ZnPg==",
     "middleware": "./pirten-continuation.middleware.js",
     "page": {
       "title": "Pirten Continuation",
