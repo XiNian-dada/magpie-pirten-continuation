@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pirten 接续</title>
+<link rel="stylesheet" href="style.css">
+<script src="_magpie/bridge.js"></script>
+<script src="data.js"></script>
+<script src="app.js" defer></script>
+</head>
+<body>
+<header class="header">
+  <div class="title-wrap">
+    <h1>Pirten 接续监控</h1>
+    <p class="subtitle" id="subtitle">正在读取本地中继状态…</p>
+  </div>
+  <div class="actions">
+    <span class="pill" id="relayPill">检查中</span>
+    <span class="pill" id="routePill">路由检查中</span>
+    <button type="button" class="btn" id="refreshBtn">刷新</button>
+  </div>
+</header>
+
+<main>
+  <section class="notice" id="noticeBanner" hidden></section>
+
+  <section class="tiles">
+    <article class="tile">
+      <div class="tile-label">会话别名最高计数</div>
+      <div class="tile-value" id="kpiSession">—</div>
+      <div class="tile-meta" id="kpiSessionMeta">活跃会话数 —</div>
+    </article>
+    <article class="tile">
+      <div class="tile-label">累计转发 / 轮换</div>
+      <div class="tile-value" id="kpiRelay">—</div>
+      <div class="tile-meta" id="kpiRelayMeta">100次上限重试 — · 失败 —</div>
+    </article>
+    <article class="tile">
+      <div class="tile-label">图片缓存与处理</div>
+      <div class="tile-value" id="kpiMedia">—</div>
+      <div class="tile-meta" id="kpiMediaMeta">转换 — · 命中 — · 失败 —</div>
+    </article>
+    <article class="tile">
+      <div class="tile-label">近期渠道样本</div>
+      <div class="tile-value" id="kpiUsage">—</div>
+      <div class="tile-meta" id="kpiUsageMeta">usage.jsonl 末尾 2MB</div>
+    </article>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>中继会话计数（已脱敏）</h2>
+      <span class="meta" id="sessionMeta">仅展示 SHA-256 前 8 位与调用计数，不含正文与原会话 ID</span>
+    </div>
+    <div class="session-list" id="sessionList"></div>
+    <p class="empty" id="sessionEmpty" hidden>暂无经由中继的 Pirten 会话记录</p>
+  </section>
+
+  <div class="split">
+    <section class="card">
+      <div class="card-head">
+        <h2>最近中继转发</h2>
+        <span class="meta" id="relayEventMeta">内存环形缓冲（最近 15 条）</span>
+      </div>
+      <div class="table-wrap">
+        <table class="tbl">
+          <thead>
+            <tr>
+              <th>时间</th>
+              <th>状态</th>
+              <th>轮换/重试</th>
+              <th>图片</th>
+              <th>耗时</th>
+            </tr>
+          </thead>
+          <tbody id="relayEventBody"></tbody>
+        </table>
+      </div>
+      <p class="empty" id="relayEventEmpty" hidden>中继启动后暂无新的转发请求</p>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>最近 Pirten 渠道请求</h2>
+        <span class="meta" id="usageMeta">来源：usage.jsonl（不含正文）</span>
+      </div>
+      <div class="table-wrap">
+        <table class="tbl">
+          <thead>
+            <tr>
+              <th>时间</th>
+              <th>状态</th>
+              <th>图片字节</th>
+              <th>耗时</th>
+            </tr>
+          </thead>
+          <tbody id="usageBody"></tbody>
+        </table>
+      </div>
+      <p class="empty" id="usageEmpty" hidden>未在 usage.jsonl 末尾样本中发现 pirten 记录</p>
+    </section>
+  </div>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>当前配置与边界</h2>
+      <span class="meta" id="cfgMeta">—</span>
+    </div>
+    <div class="kv-grid" id="cfgGrid"></div>
+  </section>
+</main>
+</body>
+</html>
