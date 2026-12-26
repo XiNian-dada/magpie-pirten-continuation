@@ -47,6 +47,7 @@
     },
     "options": {
       "enabled": true,
+      "providerIds": ["pirten", "pirten-2"],
       "triggerTurns": 90,
       "maxRetainedTurns": 14,
       "rotateEvery": 90,
@@ -54,7 +55,10 @@
       "visionMode": "cache",
       "upstreamBase": "https://free.pirten.com/v1",
       "rotatePromptCacheKey": false,
-      "stripContinuationFields": true
+      "stripContinuationFields": true,
+      "redactSecrets": true,
+      "redactTerms": [],
+      "redactPatterns": []
     }
   },
   "scripts": {

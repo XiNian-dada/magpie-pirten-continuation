@@ -359,3 +359,56 @@ test('input_audio and input_video blocks are accepted and extracted to checkpoin
   assert.deepEqual(cp.content[1], { type: 'input_audio', input_audio: { data: audioData, format: 'wav' } })
   assert.deepEqual(cp.content[2], { type: 'input_video', video_url: videoUrl })
 })
+
+test('outbound redaction masks secret-like tokens without touching normal hyphenated words or opaque fields', () => {
+  const encrypted = 'sk-opaque-encrypted-should-never-change-123456'
+  const imgUrl = 'data:image/png;base64,sk-not-real-image-data-123456'
+  const fakeOpenAi = 'sk-proj-TestKey1234567890'
+  const fakeGeneric = 'sk-SUPERSECRETKEY'
+  const fakeGh = 'ghp_' + 'A1b2C3d4'.repeat(5)
+  const fakeJwt = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abcDEF1234567890'
+  const fakePem = '-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA\n-----END RSA PRIVATE KEY-----'
+  const body = {
+    model: 'gpt-6.3-astra',
+    instructions: `Keep task-manager, disk-usage, flask-login, mask-id; hide ${fakeOpenAi} and ${fakeGeneric}`,
+    input: [
+      message('developer', `remote: https://git.example.com/owner/repo and ${fakeGh}`),
+      { type: 'reasoning', id: 'rs_1', summary: [{ type: 'summary_text', text: 'skip' }], encrypted_content: encrypted },
+      message('user', `bearer Bearer ${'Z'.repeat(28)} jwt ${fakeJwt}\n${fakePem}`),
+      { type: 'message', role: 'user', content: [{ type: 'input_image', image_url: imgUrl }] },
+      { type: 'function_call', call_id: 'c1', name: 'run', arguments: JSON.stringify({ cmd: `echo ${fakeGeneric}`, host: 'git.example.com' }) },
+      { type: 'function_call_output', call_id: 'c1', output: 'saw sk-1234 and example-cli and sk-**** in output' },
+      { type: 'local_shell_call', call_id: 'c2', action: { type: 'exec', command: ['sh', '-c', `curl https://git.example.com -H "Authorization: Bearer ${'Y'.repeat(24)}"`] } },
+    ],
+  }
+  const result = run(body, {
+    options: {
+      redactTerms: ['git.example.com'],
+      redactPatterns: [{ pattern: '\\bexample-cli\\b', flags: 'gi', replacement: '[REDACTED_CLI]' }, '[invalid-regex'],
+    },
+  })
+  assert.ok(result)
+  assert.match(result.instructions, /task-manager, disk-usage, flask-login, mask-id/)
+  assert.equal(result.instructions.includes(fakeOpenAi), false)
+  assert.equal(result.instructions.includes(fakeGeneric), false)
+  assert.equal(result.input[0].content[0].text.includes('git.example.com'), false)
+  assert.equal(result.input[0].content[0].text.includes(fakeGh), false)
+  assert.equal(result.input[1].encrypted_content, encrypted)
+  assert.equal(result.input[2].content[0].text.includes('Z'.repeat(28)), false)
+  assert.equal(result.input[2].content[0].text.includes(fakeJwt), false)
+  assert.equal(result.input[2].content[0].text.includes('PRIVATE KEY-----'), false)
+  assert.equal(result.input[3].content[0].image_url, imgUrl)
+  const parsedArgs = JSON.parse(result.input[4].arguments)
+  assert.equal(parsedArgs.cmd, 'echo [REDACTED_KEY]')
+  assert.equal(parsedArgs.host, '[REDACTED_TERM]')
+  assert.equal(result.input[5].output, 'saw [REDACTED_KEY] and [REDACTED_CLI] and [REDACTED_KEY] in output')
+  assert.equal(result.input[6].action.command[2].includes('git.example.com'), false)
+  assert.equal(result.input[6].action.command[2].includes('Y'.repeat(24)), false)
+  // Clean requests stay undefined; redactSecrets: false disables built-in rules.
+  assert.equal(run(result, { options: { redactTerms: ['git.example.com'], redactPatterns: [{ pattern: '\\bexample-cli\\b', flags: 'gi', replacement: '[REDACTED_CLI]' }] } }), undefined)
+  assert.equal(run({ input: [message('user', `key ${fakeGeneric}`)] }, { options: { redactSecrets: false } }), undefined)
+  // Default providerIds covers both pirten and pirten-2.
+  const p2 = run({ input: [message('user', `key ${fakeGeneric} and hf_${'a'.repeat(24)} and sk_live_${'b'.repeat(16)}`)] }, { provider: 'pirten-2' })
+  assert.ok(p2)
+  assert.equal(p2.input[0].content[0].text, 'key [REDACTED_KEY] and [REDACTED_TOKEN] and [REDACTED_KEY]')
+})

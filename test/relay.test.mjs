@@ -433,3 +433,23 @@ test('retries new 100-turn and 250K context-limit rejections once with rotated s
     } finally { await f.dispose() }
   }
 })
+
+test('does not retry sensitive-content 400 and records category as sensitive_blocked', async () => {
+  let calls = 0
+  const f = await fixture((_req, res) => {
+    calls++
+    response(res, 400, { error: { message: 'Pirten: 本会话已检测到疑似真实密钥或敏感违规内容，后续请求已自动中止' } })
+  })
+  try {
+    const r = await fetch(f.base + '/v1/responses', {
+      method: 'POST',
+      headers: { authorization: 'Bearer test', 'x-session-id': 'sid', 'content-type': 'application/json' },
+      body: JSON.stringify({ model: 'm', input: [{ role: 'user', content: 'hi' }] }),
+    })
+    assert.equal(r.status, 400)
+    assert.equal(calls, 1)
+    const health = await fetch(f.base + '/health').then(res => res.json())
+    assert.equal(health.retries, 0)
+    assert.equal(health.recentEvents[0].category, 'sensitive_blocked')
+  } finally { await f.dispose() }
+})

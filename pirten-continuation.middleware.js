@@ -28,6 +28,25 @@ var CHECKPOINT_HEADER = 'Earlier conversation, preserved as JSON records without
   'An archived_attachment_index refers to the corresponding image/file content block following this text.\n' +
   '<pirten-continuation-checkpoint>\n';
 var CHECKPOINT_FOOTER = '\n</pirten-continuation-checkpoint>';
+var MAX_REDACT_TERMS = 64;
+var MAX_REDACT_PATTERNS = 32;
+var MAX_REDACT_PATTERN_LENGTH = 256;
+var SECRET_RULES = [
+  { regex: /-----BEGIN [A-Z0-9 ]{0,40}PRIVATE KEY-----[\s\S]{0,16384}?-----END [A-Z0-9 ]{0,40}PRIVATE KEY-----/g, replacement: '[REDACTED_PRIVATE_KEY]' },
+  { regex: /(^|[^A-Za-z0-9_-])(eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})/g, replacement: '$1[REDACTED_JWT]' },
+  { regex: /(^|[^A-Za-z0-9_])(sk-(?:proj|svcacct|admin|ant|or)-[A-Za-z0-9_-]{4,})/g, replacement: '$1[REDACTED_KEY]' },
+  { regex: /(^|[^A-Za-z0-9_-])(sk-(?:[A-Za-z0-9_-]{4,}|\*{2,}))/g, replacement: '$1[REDACTED_KEY]' },
+  { regex: /(^|[^A-Za-z0-9_])((?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{12,})/g, replacement: '$1[REDACTED_KEY]' },
+  { regex: /(^|[^A-Za-z0-9_])(gh[pousr]_[A-Za-z0-9_]{16,})/g, replacement: '$1[REDACTED_TOKEN]' },
+  { regex: /(^|[^A-Za-z0-9_])(github_pat_[A-Za-z0-9_]{20,})/g, replacement: '$1[REDACTED_TOKEN]' },
+  { regex: /(^|[^A-Za-z0-9_])(glpat-[A-Za-z0-9_-]{16,})/g, replacement: '$1[REDACTED_TOKEN]' },
+  { regex: /(^|[^A-Za-z0-9_])(hf_[A-Za-z0-9]{20,})/g, replacement: '$1[REDACTED_TOKEN]' },
+  { regex: /(^|[^A-Za-z0-9_])(npm_[A-Za-z0-9]{20,})/g, replacement: '$1[REDACTED_TOKEN]' },
+  { regex: /(^|[^A-Za-z0-9_])((?:AKIA|ASIA)[0-9A-Z]{16})(?=$|[^A-Za-z0-9_])/g, replacement: '$1[REDACTED_KEY]' },
+  { regex: /(^|[^A-Za-z0-9_])(AIza[0-9A-Za-z_-]{20,})/g, replacement: '$1[REDACTED_KEY]' },
+  { regex: /(^|[^A-Za-z0-9_])(xox[baprs]-[A-Za-z0-9-]{10,})/g, replacement: '$1[REDACTED_TOKEN]' },
+  { regex: /(\bBearer\s+)([A-Za-z0-9._~+\/=-]{20,})/gi, replacement: '$1[REDACTED_TOKEN]' },
+];
 
 function object(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -42,18 +61,62 @@ function integer(value, fallback, low, high) {
   return Math.max(low, Math.min(high, Math.floor(value)));
 }
 
+function normalizeStringList(raw, maxItems, maxLength) {
+  if (!Array.isArray(raw)) return [];
+  var result = [];
+  for (var i = 0; i < raw.length && result.length < maxItems; i++) {
+    if (typeof raw[i] !== 'string') continue;
+    var trimmed = raw[i];
+    if (!trimmed || trimmed.length > maxLength) continue;
+    result.push(trimmed);
+  }
+  return result;
+}
+
+function normalizePatternList(raw) {
+  if (!Array.isArray(raw)) return [];
+  var result = [];
+  for (var i = 0; i < raw.length && result.length < MAX_REDACT_PATTERNS; i++) {
+    var entry = raw[i];
+    var pattern = null;
+    var flags = 'g';
+    var replacement = '[REDACTED_PATTERN]';
+    if (typeof entry === 'string') {
+      pattern = entry;
+    } else if (object(entry) && typeof entry.pattern === 'string') {
+      pattern = entry.pattern;
+      if (typeof entry.flags === 'string') flags = entry.flags;
+      if (typeof entry.replacement === 'string') replacement = entry.replacement;
+    }
+    if (!pattern || pattern.length > MAX_REDACT_PATTERN_LENGTH) continue;
+    var safeFlags = 'g';
+    for (var j = 0; j < flags.length; j++) {
+      var ch = flags.charAt(j);
+      if ((ch === 'i' || ch === 'm' || ch === 's' || ch === 'u') && safeFlags.indexOf(ch) === -1) safeFlags += ch;
+    }
+    result.push({ pattern: pattern, flags: safeFlags, replacement: replacement });
+  }
+  return result;
+}
+
+var DEFAULT_PROVIDER_IDS = ['pirten', 'pirten-2'];
+
 export function normalizeConfig(raw) {
   var source = object(raw) ? raw : {};
   var trigger = integer(source.triggerTurns, 90, 2, 99);
   var retained = integer(source.maxRetainedTurns, 14, 1, trigger - 1);
   retained = Math.min(retained, trigger - 1);
+  var providerIds = normalizeStringList(source.providerIds, 16, 64);
   return {
     enabled: source.enabled !== false,
-    providerIds: ['pirten'],
+    providerIds: providerIds.length > 0 ? providerIds : DEFAULT_PROVIDER_IDS.slice(),
     triggerTurns: trigger,
     maxRetainedTurns: retained,
     rotatePromptCacheKey: source.rotatePromptCacheKey === true,
     stripContinuationFields: source.stripContinuationFields === true,
+    redactSecrets: source.redactSecrets !== false,
+    redactTerms: normalizeStringList(source.redactTerms, MAX_REDACT_TERMS, MAX_REDACT_PATTERN_LENGTH),
+    redactPatterns: normalizePatternList(source.redactPatterns),
   };
 }
 
@@ -264,6 +327,169 @@ function cacheIdentity(key, epoch) {
   return 'pirten-continuation-' + ('00000000' + a.toString(16)).slice(-8) + ('00000000' + b.toString(16)).slice(-8) + '-' + epoch;
 }
 
+function escapeRegExp(text) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function replaceLiteralCaseInsensitive(text, term, replacement) {
+  var lower = text.toLowerCase();
+  var needle = term.toLowerCase();
+  if (lower.indexOf(needle) === -1) return text;
+  if (lower.length !== text.length) {
+    return text.replace(new RegExp(escapeRegExp(term), 'gi'), function () { return replacement; });
+  }
+  var out = '';
+  var pos = 0;
+  var idx = lower.indexOf(needle, pos);
+  while (idx !== -1) {
+    out += text.slice(pos, idx) + replacement;
+    pos = idx + needle.length;
+    idx = lower.indexOf(needle, pos);
+  }
+  return out + text.slice(pos);
+}
+
+function compileCustomRules(patterns) {
+  var rules = [];
+  for (var i = 0; i < patterns.length; i++) {
+    try {
+      rules.push({ regex: new RegExp(patterns[i].pattern, patterns[i].flags), replacement: patterns[i].replacement });
+    } catch (error) {
+      // Ignore invalid user regex entries so one bad rule cannot block requests.
+    }
+  }
+  return rules;
+}
+
+function buildRedactor(options) {
+  var rules = options.redactSecrets ? SECRET_RULES.slice() : [];
+  var custom = compileCustomRules(options.redactPatterns);
+  for (var i = 0; i < custom.length; i++) rules.push(custom[i]);
+  var terms = options.redactTerms.slice().sort(function (a, b) { return b.length - a.length; });
+  if (rules.length === 0 && terms.length === 0) return null;
+  return function redactText(text) {
+    if (typeof text !== 'string' || !text) return text;
+    var next = text;
+    for (var i = 0; i < rules.length; i++) {
+      try {
+        rules[i].regex.lastIndex = 0;
+        next = next.replace(rules[i].regex, rules[i].replacement);
+      } catch (error) {
+        // Leave text untouched if a custom rule fails at runtime.
+      }
+    }
+    for (var j = 0; j < terms.length; j++) {
+      next = replaceLiteralCaseInsensitive(next, terms[j], '[REDACTED_TERM]');
+    }
+    return next;
+  };
+}
+
+function redactBlocks(blocks, redactText) {
+  var changed = false;
+  var out = blocks.map(function (block) {
+    if (!object(block) || !own(TEXT_BLOCKS, block.type)) return block;
+    var key = TEXT_BLOCKS[block.type];
+    var orig = block[key];
+    if (typeof orig !== 'string') return block;
+    var next = redactText(orig);
+    if (next === orig) return block;
+    changed = true;
+    var copy = clone(block);
+    copy[key] = next;
+    return copy;
+  });
+  return changed ? out : blocks;
+}
+
+function redactItem(item, redactText) {
+  if (!object(item)) return item;
+  var copy = null;
+  var ensure = function () {
+    if (!copy) copy = clone(item);
+    return copy;
+  };
+  if (message(item)) {
+    if (typeof item.content === 'string') {
+      var nextMsg = redactText(item.content);
+      if (nextMsg !== item.content) ensure().content = nextMsg;
+    } else if (Array.isArray(item.content)) {
+      var nextBlocks = redactBlocks(item.content, redactText);
+      if (nextBlocks !== item.content) ensure().content = nextBlocks;
+    }
+    return copy || item;
+  }
+  if (own(CALL_OUTPUTS, item.type)) {
+    if (typeof item.output === 'string') {
+      var nextOut = redactText(item.output);
+      if (nextOut !== item.output) ensure().output = nextOut;
+    } else if (Array.isArray(item.output)) {
+      var nextOutBlocks = redactBlocks(item.output, redactText);
+      if (nextOutBlocks !== item.output) ensure().output = nextOutBlocks;
+    }
+    return copy || item;
+  }
+  if (item.type === 'function_call' && typeof item.arguments === 'string') {
+    var nextArgs = redactText(item.arguments);
+    if (nextArgs !== item.arguments) ensure().arguments = nextArgs;
+    return copy || item;
+  }
+  if (item.type === 'custom_tool_call' && typeof item.input === 'string') {
+    var nextInput = redactText(item.input);
+    if (nextInput !== item.input) ensure().input = nextInput;
+    return copy || item;
+  }
+  if (item.type === 'local_shell_call' && object(item.action) && Array.isArray(item.action.command)) {
+    var cmdChanged = false;
+    var nextCmd = item.action.command.map(function (part) {
+      if (typeof part !== 'string') return part;
+      var updated = redactText(part);
+      if (updated !== part) cmdChanged = true;
+      return updated;
+    });
+    if (cmdChanged) {
+      var actionCopy = clone(item.action);
+      actionCopy.command = nextCmd;
+      ensure().action = actionCopy;
+    }
+    return copy || item;
+  }
+  if (item.type === 'reasoning' && Array.isArray(item.summary)) {
+    var nextSummary = redactBlocks(item.summary, redactText);
+    if (nextSummary !== item.summary) ensure().summary = nextSummary;
+    return copy || item;
+  }
+  return item;
+}
+
+function redactBody(body, options) {
+  var redactText = buildRedactor(options);
+  if (!redactText) return { body: body, changed: false };
+  var changed = false;
+  var next = body;
+  var ensure = function () {
+    if (!changed) {
+      next = clone(body);
+      changed = true;
+    }
+    return next;
+  };
+  if (typeof body.instructions === 'string') {
+    var nextInstructions = redactText(body.instructions);
+    if (nextInstructions !== body.instructions) ensure().instructions = nextInstructions;
+  }
+  if (Array.isArray(body.input)) {
+    var inputChanged = false;
+    var nextInput = body.input.map(function (item) {
+      var updated = redactItem(item, redactText);
+      if (updated !== item) inputChanged = true;
+      return updated;
+    });
+    if (inputChanged) ensure().input = nextInput;
+  }
+  return { body: next, changed: changed };
+}
+
 /** Magpie onProvider: return undefined to keep the original outbound body. */
 export function onProvider(body, ctx) {
   try {
@@ -271,22 +497,25 @@ export function onProvider(body, ctx) {
     if (!options.enabled || !object(ctx) || ctx.protocol !== 'responses') return undefined;
     if (!object(ctx.provider) || options.providerIds.indexOf(ctx.provider.id) === -1) return undefined;
     if (!object(body) || !Array.isArray(body.input)) return undefined;
-    var folded = foldResponsesInput(body.input, options);
+    var redacted = redactBody(body, options);
+    var workingBody = redacted.body;
+    var folded = foldResponsesInput(workingBody.input, options);
     if (!folded) {
-      if (options.stripContinuationFields && (own(body, 'previous_response_id') || own(body, 'conversation'))) {
-        var stripped = clone(body);
-        delete stripped.previous_response_id;
-        delete stripped.conversation;
-        return stripped;
+      var stripIds = options.stripContinuationFields && (own(workingBody, 'previous_response_id') || own(workingBody, 'conversation'));
+      if (!redacted.changed && !stripIds) return undefined;
+      var resultOnly = redacted.changed ? workingBody : clone(workingBody);
+      if (stripIds) {
+        delete resultOnly.previous_response_id;
+        delete resultOnly.conversation;
       }
-      return undefined;
+      return resultOnly;
     }
-    var result = clone(body);
+    var result = redacted.changed ? workingBody : clone(workingBody);
     result.input = folded.input;
     delete result.previous_response_id;
     delete result.conversation;
-    if (options.rotatePromptCacheKey && typeof body.prompt_cache_key === 'string') {
-      result.prompt_cache_key = cacheIdentity(body.prompt_cache_key, folded.epoch);
+    if (options.rotatePromptCacheKey && typeof workingBody.prompt_cache_key === 'string') {
+      result.prompt_cache_key = cacheIdentity(workingBody.prompt_cache_key, folded.epoch);
     }
     return result;
   } catch (error) {
