@@ -102,34 +102,56 @@ async function startMonitorService(rawOptions = {}) {
     }
   }
 
-  const existing = await probeHealth(config.port)
-  if (existing) {
-    relayReused = true
-    lastRemoteStatus = existing
-    recentEvents = Array.isArray(existing.recentEvents) ? existing.recentEvents : []
-    flushSnapshot(existing)
-  } else if (config.enabled) {
-    const mediaConverter = createMediaConverter({
-      mode: config.visionMode,
-      mediaCacheDir: config.mediaCacheDir,
-    })
-    relay = createRelay({
-      upstreamBase: config.upstreamBase,
-      port: config.port,
-      rotateEvery: config.rotateEvery,
-      stateFile: config.stateFile,
-      mediaConverter,
-      onEvent(event) {
-        recentEvents.unshift(event)
-        if (recentEvents.length > 30) recentEvents.length = 30
-        flushSnapshot()
-      },
-    })
-    await relay.start()
-    flushSnapshot()
-  } else {
-    flushSnapshot({ ready: false, port: config.port })
+  const isTransientHandoffError = (err) => {
+    const code = err?.code
+    const msg = String(err?.message || '')
+    return code === 'EADDRINUSE'
+      || /relay state is already in use|relay state lock is already held or being reclaimed|relay state lock changed/.test(msg)
   }
+
+  const attachOrStart = async () => {
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const existing = await probeHealth(config.port)
+      if (existing) {
+        relayReused = true
+        lastRemoteStatus = existing
+        recentEvents = Array.isArray(existing.recentEvents) ? existing.recentEvents : []
+        flushSnapshot(existing)
+        return
+      }
+      if (!config.enabled) {
+        flushSnapshot({ ready: false, port: config.port })
+        return
+      }
+      const mediaConverter = createMediaConverter({
+        mode: config.visionMode,
+        mediaCacheDir: config.mediaCacheDir,
+      })
+      const candidate = createRelay({
+        upstreamBase: config.upstreamBase,
+        port: config.port,
+        rotateEvery: config.rotateEvery,
+        stateFile: config.stateFile,
+        mediaConverter,
+        onEvent(event) {
+          recentEvents.unshift(event)
+          if (recentEvents.length > 30) recentEvents.length = 30
+          flushSnapshot()
+        },
+      })
+      try {
+        await candidate.start()
+        relay = candidate
+        flushSnapshot()
+        return
+      } catch (err) {
+        if (!isTransientHandoffError(err) || attempt === 7) throw err
+        await new Promise(resolveWait => setTimeout(resolveWait, 400))
+      }
+    }
+  }
+
+  await attachOrStart()
 
   timer = setInterval(async () => {
     if (relayReused) {
